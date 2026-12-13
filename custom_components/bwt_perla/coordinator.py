@@ -28,7 +28,9 @@ class BWTDataUpdateCoordinator(DataUpdateCoordinator):
     def __init__(self, hass: HomeAssistant, entry) -> None:
         self.entry = entry
         self.receipt_line_key: str | None = None
-        self._last_main_update: float = 0
+        # None until the first success: loop.time() counts from machine boot, so
+        # 0 would skip the main data until the uptime exceeds interval_main.
+        self._last_main_update: float | None = None
         self._last_water_consumption: int = 0
 
         # Use a dedicated session with cookie jar so login cookies persist
@@ -70,7 +72,10 @@ class BWTDataUpdateCoordinator(DataUpdateCoordinator):
                 self.entry.data.get(CONF_INTERVAL_MAIN, DEFAULT_INTERVAL_MAIN),
             )
 
-            if (self.hass.loop.time() - self._last_main_update) > interval_main:
+            if (
+                self._last_main_update is None
+                or (self.hass.loop.time() - self._last_main_update) > interval_main
+            ):
                 try:
                     main_data = await self.api.get_main_data(self.receipt_line_key)
                     data.update(main_data)

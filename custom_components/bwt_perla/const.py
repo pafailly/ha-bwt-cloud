@@ -25,7 +25,9 @@ BWT_LOGIN_URL = f"{BWT_BASE_URL}/login"
 BWT_DASHBOARD_URL = f"{BWT_BASE_URL}/dashboard"
 BWT_DEVICE_URL = f"{BWT_BASE_URL}/device"
 BWT_SUMMARY_URL = f"{BWT_BASE_URL}/ajax/product-summary"
-BWT_LOAD_CONSO_URL = f"{BWT_BASE_URL}/_components/DeviceTabs/loadConso"
+# Fallback when the device page does not give the live component URL
+BWT_LIVE_COMPONENT_PATH = "/_components/DeviceTabs"
+BWT_LOAD_CONSO_ACTION = "loadConso"
 
 # Sensor types
 SENSOR_TYPES = {

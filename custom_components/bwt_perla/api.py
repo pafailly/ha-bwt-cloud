@@ -4,6 +4,7 @@ import json
 import re
 import html as html_lib
 from datetime import datetime
+from urllib.parse import urljoin, urlsplit
 
 import aiohttp
 from bs4 import BeautifulSoup
@@ -15,7 +16,8 @@ from .const import (
     BWT_LOGIN_URL,
     BWT_DASHBOARD_URL,
     BWT_SUMMARY_URL,
-    BWT_LOAD_CONSO_URL,
+    BWT_LIVE_COMPONENT_PATH,
+    BWT_LOAD_CONSO_ACTION,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -191,14 +193,20 @@ class BwtCloudApi:
             "updated": {},
             "args": {},
         }
+        load_conso_url = _load_conso_url(live_div.get("data-live-url-value"))
 
         try:
             resp = await self._session.post(
-                BWT_LOAD_CONSO_URL,
+                load_conso_url,
                 data={"data": json.dumps(payload_data)},
                 headers={
                     "Accept": "application/vnd.live-component+html",
                     "Content-Type": "application/x-www-form-urlencoded",
+                    # Without this header the server answers 404, as if the
+                    # component did not exist.
+                    "X-Requested-With": "XMLHttpRequest",
+                    "Origin": BWT_BASE_URL,
+                    "Referer": device_url,
                 },
                 allow_redirects=True,
                 timeout=CONNECT_TIMEOUT,
@@ -241,38 +249,20 @@ class BwtCloudApi:
         if refresh_date_str:
             result["refresh_date"] = _parse_datetime(refresh_date_str)
 
-        # Parse first line of data (most recent)
         lines = dataset_json.get("lines", [])
         _LOGGER.debug("Consumption dataset keys: %s, lines count: %d",
                        list(dataset_json.keys()), len(lines))
-        if lines:
-            first_line = lines[0]
-            if len(first_line) >= 5:
-                result["last_date"] = first_line[0]
-                result["regen_count"] = int(first_line[1]) if first_line[1] else 0
-                result["power_outage"] = (
-                    first_line[2] if isinstance(first_line[2], bool) else False
-                )
-                result["water_consumption"] = (
-                    int(first_line[3]) if first_line[3] else 0
-                )
-                result["salt_alarm"] = (
-                    first_line[4] if isinstance(first_line[4], bool) else False
-                )
-                result["salt_consumption"] = (
-                    result["regen_count"] * result["salt_per_regen"]
-                )
-
-                try:
-                    naive_dt = datetime.strptime(result["last_date"], "%Y-%m-%d")
-                    result["last_update"] = dt_util.as_utc(naive_dt)
-                except (ValueError, TypeError) as exc:
-                    _LOGGER.warning(
-                        "Failed to parse last_date '%s': %s",
-                        result.get("last_date"),
-                        exc,
-                    )
-                    result["last_update"] = None
+        latest = _latest_measured_line(lines)
+        if latest:
+            result["last_date"] = latest[0]
+            result["regen_count"] = _measured_int(latest[1])
+            result["power_outage"] = latest[2] is True
+            result["water_consumption"] = _measured_int(latest[3])
+            result["salt_alarm"] = latest[4] is True
+            result["salt_consumption"] = (
+                result["regen_count"] * result["salt_per_regen"]
+            )
+            result["last_update"] = _parse_datetime(latest[0])
 
         _LOGGER.debug("Consumption data retrieved: %s", result)
         return result
@@ -280,6 +270,32 @@ class BwtCloudApi:
     @property
     def authenticated(self) -> bool:
         return self._authenticated
+
+
+def _load_conso_url(live_url: str | None) -> str:
+    """Return the loadConso action URL for the live component of the page."""
+    url = urljoin(BWT_BASE_URL, live_url or BWT_LIVE_COMPONENT_PATH)
+    if urlsplit(url)[:2] != urlsplit(BWT_BASE_URL)[:2]:
+        raise BwtApiError(f"Unexpected live component URL: {url}")
+    return f"{url.split('?')[0].rstrip('/')}/{BWT_LOAD_CONSO_ACTION}"
+
+
+def _measured_int(value) -> int:
+    """Convert a dataset value to int; BWT uses -1 for "not measured"."""
+    return max(int(value or 0), 0)
+
+
+def _latest_measured_line(lines: list) -> list | None:
+    """Return the most recent daily line that has a water measurement.
+
+    Line format: [date, regenerations, power outage, litres, salt alarm].
+    """
+    measured = [
+        line
+        for line in lines
+        if len(line) >= 5 and line[0] and line[3] is not None and int(line[3]) >= 0
+    ]
+    return max(measured, key=lambda line: line[0], default=None)
 
 
 def _parse_datetime(date_str: str):
