@@ -6,6 +6,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
+    DAILY_SENSOR_TYPES,
     DOMAIN,
     MANUFACTURER,
     SENSOR_TYPES,
@@ -64,6 +65,17 @@ class BWTSensor(CoordinatorEntity, SensorEntity):
         if self.coordinator.data is None:
             return None
         return self.coordinator.data.get(self._sensor_type)
+
+    @property
+    def last_reset(self):
+        """Return the start of the measurement day for daily counters.
+
+        BWT can publish a day late: the next day may then start above the
+        previous total, which Home Assistant cannot detect from the value alone.
+        """
+        if self._sensor_type not in DAILY_SENSOR_TYPES or not self.coordinator.data:
+            return None
+        return self.coordinator.data.get("last_update")
 
     @property
     def available(self) -> bool:

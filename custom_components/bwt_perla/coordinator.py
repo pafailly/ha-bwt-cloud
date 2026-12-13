@@ -32,6 +32,7 @@ class BWTDataUpdateCoordinator(DataUpdateCoordinator):
         # 0 would skip the main data until the uptime exceeds interval_main.
         self._last_main_update: float | None = None
         self._last_water_consumption: int = 0
+        self._last_water_date: str | None = None
 
         # Use a dedicated session with cookie jar so login cookies persist
         # unsafe=True allows cookies for IP-based and non-standard domains
@@ -92,7 +93,11 @@ class BWTDataUpdateCoordinator(DataUpdateCoordinator):
                 consumption_data = await self.api.get_consumption_data(
                     self.receipt_line_key
                 )
-                data.update(consumption_data)
+                # Around midnight BWT may briefly return the previous day again:
+                # ignore it, or that day would be counted twice.
+                previous_date = data.get("last_date")
+                if (consumption_data.get("last_date") or "") >= (previous_date or ""):
+                    data.update(consumption_data)
                 _LOGGER.debug("Consumption data updated")
             except BwtAuthError:
                 self.receipt_line_key = None
@@ -103,16 +108,16 @@ class BWTDataUpdateCoordinator(DataUpdateCoordinator):
             # Calculate water increment
             if "water_consumption" in data:
                 current = data["water_consumption"]
-                if self._last_water_consumption > 0:
-                    if current < self._last_water_consumption:
-                        data["water_increment"] = current
-                    else:
-                        data["water_increment"] = (
-                            current - self._last_water_consumption
-                        )
-                else:
+                if self._last_water_date is None:
                     data["water_increment"] = 0
+                elif data["last_date"] != self._last_water_date:
+                    data["water_increment"] = current
+                else:
+                    data["water_increment"] = max(
+                        current - self._last_water_consumption, 0
+                    )
                 self._last_water_consumption = current
+                self._last_water_date = data["last_date"]
 
             if not data or len(data) < 3:
                 raise UpdateFailed("Insufficient data received")

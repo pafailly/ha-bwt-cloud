@@ -29,6 +29,9 @@ BWT_SUMMARY_URL = f"{BWT_BASE_URL}/ajax/product-summary"
 BWT_LIVE_COMPONENT_PATH = "/_components/DeviceTabs"
 BWT_LOAD_CONSO_ACTION = "loadConso"
 
+# Counters that restart from zero with each measurement day
+DAILY_SENSOR_TYPES = {"water_consumption", "regen_count", "salt_consumption"}
+
 # Sensor types
 SENSOR_TYPES = {
     "salt": {
@@ -85,7 +88,7 @@ SENSOR_TYPES = {
         "unit": "L",
         "icon": "mdi:water",
         "device_class": "water",
-        "state_class": "total_increasing",
+        "state_class": "total",
     },
     "water_increment": {
         "name": "Water Increment",
@@ -99,14 +102,14 @@ SENSOR_TYPES = {
         "unit": "",
         "icon": "mdi:refresh",
         "device_class": None,
-        "state_class": "total_increasing",
+        "state_class": "total",
     },
     "salt_consumption": {
         "name": "Salt Consumption",
         "unit": "g",
         "icon": "mdi:shaker-outline",
         "device_class": "weight",
-        "state_class": "total_increasing",
+        "state_class": "total",
     },
     "last_update": {
         "name": "Last Measurement Date",
